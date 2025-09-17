@@ -157,13 +157,24 @@ def compare_table_data(baseline_table: Dict[str, Any], compare_table: Dict[str, 
                     **diff_data
                 }
             else:
-                row_comparison["field_comparisons"][key] = {
-                    "baseline_value": baseline_val,
-                    "compare_value": compare_val,
-                    "absolute_diff": "N/A",
-                    "percent_diff": "N/A",
-                    "performance_indicator": "text_comparison"
-                }
+                # Check if this is a missing data case (one or both values are "N/A")
+                if baseline_val == "N/A" or compare_val == "N/A":
+                    row_comparison["field_comparisons"][key] = {
+                        "baseline_value": baseline_val,
+                        "compare_value": compare_val,
+                        "absolute_diff": "N/A",
+                        "percent_diff": "N/A",
+                        "performance_indicator": "missing_data"
+                    }
+                else:
+                    # This is a true text comparison
+                    row_comparison["field_comparisons"][key] = {
+                        "baseline_value": baseline_val,
+                        "compare_value": compare_val,
+                        "absolute_diff": "N/A",
+                        "percent_diff": "N/A",
+                        "performance_indicator": "text_comparison"
+                    }
 
         comparison["row_comparisons"].append(row_comparison)
 
@@ -286,16 +297,27 @@ def compare_systems(data: Dict[str, Any], baseline_key: str, tolerance_percent: 
         comparison_results["summary"]["total_table_comparisons"] += len(
             system_comparison["table_matches"])
 
-        # Count numeric comparisons
+        # Count numeric, missing data, and text comparisons
         for match in system_comparison["table_matches"]:
             for row_comp in match["comparison"]["row_comparisons"]:
                 for field_comp in row_comp["field_comparisons"].values():
-                    if field_comp["performance_indicator"] != "text_comparison":
+                    perf_indicator = field_comp["performance_indicator"]
+                    if perf_indicator == "missing_data":
+                        # This is a missing data case, count it separately
+                        if "total_missing_data_comparisons" not in comparison_results["summary"]:
+                            comparison_results["summary"]["total_missing_data_comparisons"] = 0
+                        comparison_results["summary"]["total_missing_data_comparisons"] += 1
+                    elif perf_indicator == "text_comparison":
+                        # This is a true text comparison, count it separately
+                        if "total_text_comparisons" not in comparison_results["summary"]:
+                            comparison_results["summary"]["total_text_comparisons"] = 0
+                        comparison_results["summary"]["total_text_comparisons"] += 1
+                    elif perf_indicator in ["incomparable"]:
+                        # Skip incomparable values from all counts
+                        continue
+                    else:
+                        # This is a numeric comparison (all other performance indicators)
                         comparison_results["summary"]["total_numeric_comparisons"] += 1
-                    # TODO: handle "text_comparison" in "N/A" cases
-                    # Unsure on what is the best approach. Some options:
-                    # 1. Set to 0 on the system with N/A
-                    # 2. ignore percent/absolute diff in these cases and just show results
 
     return comparison_results
 
@@ -320,6 +342,15 @@ def generate_summary_report(comparison_results: Dict[str, Any]) -> str:
         f"- Table comparisons: {summary['total_table_comparisons']}")
     report_lines.append(
         f"- Numeric comparisons: {summary['total_numeric_comparisons']}")
+
+    # Add optional summary fields for missing data and text comparisons
+    if "total_missing_data_comparisons" in summary:
+        report_lines.append(
+            f"- Missing data comparisons: {summary['total_missing_data_comparisons']}")
+    if "total_text_comparisons" in summary:
+        report_lines.append(
+            f"- Text comparisons: {summary['total_text_comparisons']}")
+
     report_lines.append(f"")
 
     for comp in comparison_results["comparisons"]:
@@ -377,6 +408,7 @@ def generate_summary_report(comparison_results: Dict[str, Any]) -> str:
                         "lower": "➖",
                         "significantly_lower": "📉",
                         "text_comparison": "📝",
+                        "missing_data": "❗",
                         "incomparable": "❓"
                     }.get(perf_indicator, "❓")
 
